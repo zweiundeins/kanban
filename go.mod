@@ -8,9 +8,9 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/yuin/goldmark v1.8.7
-	github.com/zweiundeins/lith v0.5.14
+	github.com/zweiundeins/lith v0.6.0
 	github.com/zweiundeins/lith/dbmetrics/prom v0.1.0
-	github.com/zweiundeins/lith/prom v0.5.14
+	github.com/zweiundeins/lith/prom v0.6.0
 	golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2
 )
 
