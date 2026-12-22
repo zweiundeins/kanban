@@ -3,9 +3,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/zweiundeins/lith/sqlite"
@@ -167,6 +169,18 @@ func (a *App) LoadBoard(ctx context.Context, id int64) (*Board, error) {
 	})
 }
 
+// A board renders on every change to it, so these read in index order
+// without a temporary B-tree (TestBoardQueriesSortNothing).
+const (
+	boardLabelsQuery = `SELECT cl.card_id, cl.label_id FROM card_labels cl
+		JOIN cards c ON c.id = cl.card_id
+		WHERE c.board_id = ? AND c.archived_at IS NULL`
+	boardCardsQuery = `SELECT id, list_id, title, version, move_version, coalesce(due_on, ''), due_done, description != '',
+		(SELECT count(*) FROM comments cm WHERE cm.card_id = cards.id)
+		FROM cards WHERE board_id = ? AND archived_at IS NULL
+		ORDER BY list_id, position, id`
+)
+
 // ReadBoard reads the whole board through q: a render's
 // sqlite.QuerierFrom, or a read transaction.
 func ReadBoard(ctx context.Context, q sqlite.Querier, id int64) (*Board, error) {
@@ -212,11 +226,7 @@ func ReadBoard(ctx context.Context, q sqlite.Querier, id int64) (*Board, error) 
 	}
 
 	cardLabels := map[int64][]Label{}
-	rows, err = q.QueryContext(ctx, `
-		SELECT cl.card_id, cl.label_id FROM card_labels cl
-		JOIN cards c ON c.id = cl.card_id
-		WHERE c.board_id = ? AND c.archived_at IS NULL
-		ORDER BY cl.card_id, cl.label_id`, id)
+	rows, err = q.QueryContext(ctx, boardLabelsQuery, id)
 	if err != nil {
 		return nil, err
 	}
@@ -231,42 +241,21 @@ func ReadBoard(ctx context.Context, q sqlite.Querier, id int64) (*Board, error) 
 		}
 	}
 	rows.Close()
-
-	comments := map[int64]int{}
-	rows, err = q.QueryContext(ctx, `
-		SELECT cm.card_id, count(*) FROM comments cm
-		JOIN cards c ON c.id = cm.card_id
-		WHERE c.board_id = ? AND c.archived_at IS NULL
-		GROUP BY cm.card_id`, id)
-	if err != nil {
-		return nil, err
+	for _, ls := range cardLabels {
+		slices.SortFunc(ls, func(a, b Label) int { return cmp.Compare(a.ID, b.ID) })
 	}
-	for rows.Next() {
-		var c int64
-		var n int
-		if err := rows.Scan(&c, &n); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		comments[c] = n
-	}
-	rows.Close()
 
-	rows, err = q.QueryContext(ctx, `
-		SELECT id, list_id, title, version, move_version, coalesce(due_on, ''), due_done, description != ''
-		FROM cards WHERE board_id = ? AND archived_at IS NULL
-		ORDER BY list_id, position, id`, id)
+	rows, err = q.QueryContext(ctx, boardCardsQuery, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var c Card
-		if err := rows.Scan(&c.ID, &c.ListID, &c.Title, &c.Version, &c.MoveVersion, &c.DueOn, &c.DueDone, &c.HasDesc); err != nil {
+		if err := rows.Scan(&c.ID, &c.ListID, &c.Title, &c.Version, &c.MoveVersion, &c.DueOn, &c.DueDone, &c.HasDesc, &c.Comments); err != nil {
 			return nil, err
 		}
 		c.Labels = cardLabels[c.ID]
-		c.Comments = comments[c.ID]
 		if i, ok := listIdx[c.ListID]; ok {
 			b.Lists[i].Cards = append(b.Lists[i].Cards, c)
 		}

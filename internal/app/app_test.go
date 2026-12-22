@@ -414,3 +414,26 @@ func TestSweep(t *testing.T) {
 		t.Fatalf("after the sweep: %+v", next)
 	}
 }
+
+func TestBoardQueriesSortNothing(t *testing.T) {
+	a := newApp(t)
+	for _, q := range []string{boardLabelsQuery, boardCardsQuery} {
+		rows, err := a.DB.R.Query("EXPLAIN QUERY PLAN "+q, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		rows.Close()
+		if p := strings.Join(plan, "; "); strings.Contains(p, "TEMP B-TREE") || strings.Contains(p, "SCAN") {
+			t.Errorf("plan %q", p)
+		}
+	}
+}
