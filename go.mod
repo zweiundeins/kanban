@@ -5,12 +5,12 @@ go 1.27.5
 require (
 	github.com/a-h/templ v0.3.1118
 	github.com/andybalholm/brotli v1.3.0
-	github.com/klauspost/compress v1.20.5
+	github.com/klauspost/compress v1.21.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/yuin/goldmark v1.8.7
-	github.com/zweiundeins/lith v0.5.13
+	github.com/zweiundeins/lith v0.5.14
 	github.com/zweiundeins/lith/dbmetrics/prom v0.1.0
-	github.com/zweiundeins/lith/prom v0.5.13
+	github.com/zweiundeins/lith/prom v0.5.14
 	golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2
 )
 
