@@ -9,7 +9,18 @@ kanban.zweiundeins.gmbh {
 			roll_keep 5
 			roll_keep_for 720h
 		}
-		format json
+		# The log keeps a hash of the tab id, which lets whoever has it
+		# replace that tab's stream, and leaves out Page-Path.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					hash tab
+				}
+				request>headers>Tab-Id delete
+				request>headers>Page-Path delete
+			}
+		}
 	}
 
 	reverse_proxy 127.0.0.1:8095 {
