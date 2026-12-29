@@ -99,7 +99,7 @@ func (a *App) ExportAll(ctx context.Context) (*Export, error) {
 				for _, l := range b.Lists {
 					el := ExportList{Name: l.Name}
 					for _, c := range l.Cards {
-						d, err := ReadCard(ctx, tx, b.ID, c.ID)
+						d, err := ReadCard(ctx, tx, b.ID, c.ID, -1)
 						if err != nil {
 							return err
 						}

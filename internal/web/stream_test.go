@@ -383,3 +383,32 @@ func TestHeartbeatPatchesThePing(t *testing.T) {
 		t.Fatalf("the heartbeat's numbers don't grow: %v", pings)
 	}
 }
+
+// A card's dialog shows its newest comments and links to a page with all.
+func TestOlderCommentsOnAPageOfTheirOwn(t *testing.T) {
+	srv, a, stop := testServer(t, filepath.Join(t.TempDir(), "k.db"))
+	defer stop()
+	ctx := context.Background()
+	cookie := session(t, a, "anna@example.com")
+	before, err := a.LoadCard(ctx, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range app.DialogComments + 3 {
+		if out, err := a.AddComment(ctx, app.Actor{User: 1}, 1, 1, fmt.Sprint("comment ", i)); err != nil || !out.OK {
+			t.Fatalf("comment %d: %+v %v", i, out, err)
+		}
+	}
+	all := before.Comments + app.DialogComments + 3
+	comments := regexp.MustCompile(`<li class="comment" id="comment-`)
+	dialog := page(t, srv.URL+"/boards/1/cards/1", cookie)
+	if n := len(comments.FindAllString(dialog, -1)); n != app.DialogComments {
+		t.Errorf("the dialog shows %d comments", n)
+	}
+	if want := fmt.Sprintf(`<a href="/boards/1/cards/1/comments">%d older comments</a>`, all-app.DialogComments); !strings.Contains(dialog, want) {
+		t.Errorf("the dialog lacks %s", want)
+	}
+	if n := len(comments.FindAllString(page(t, srv.URL+"/boards/1/cards/1/comments", cookie), -1)); n != all {
+		t.Errorf("the comments page shows %d of %d", n, all)
+	}
+}

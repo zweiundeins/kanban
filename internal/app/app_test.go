@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -417,8 +419,8 @@ func TestSweep(t *testing.T) {
 
 func TestBoardQueriesSortNothing(t *testing.T) {
 	a := newApp(t)
-	for _, q := range []string{boardLabelsQuery, boardCardsQuery} {
-		rows, err := a.DB.R.Query("EXPLAIN QUERY PLAN "+q, 2)
+	for q, args := range map[string][]any{boardLabelsQuery: {2}, boardCardsQuery: {2}, cardCommentsQuery: {1, DialogComments}} {
+		rows, err := a.DB.R.Query("EXPLAIN QUERY PLAN "+q, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -435,5 +437,57 @@ func TestBoardQueriesSortNothing(t *testing.T) {
 		if p := strings.Join(plan, "; "); strings.Contains(p, "TEMP B-TREE") || strings.Contains(p, "SCAN") {
 			t.Errorf("plan %q", p)
 		}
+	}
+}
+
+func TestDialogShowsTheNewestComments(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	card := small(t, a).Lists[0].Cards[0].ID
+	before, err := a.LoadCard(ctx, 1, card)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range DialogComments + 5 {
+		if out, err := a.AddComment(ctx, Actor{User: 1}, 1, card, fmt.Sprint("c", i)); err != nil || !out.OK {
+			t.Fatalf("comment %d: %+v %v", i, out, err)
+		}
+	}
+	all := before.Comments + DialogComments + 5
+	c, err := a.DB.ViewValue(ctx, func(tx *sql.Tx) (*CardDetail, error) { return ReadCard(ctx, tx, 1, card, DialogComments) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CommentList) != DialogComments || c.Comments != all {
+		t.Fatalf("%d of %d comments, want %d of %d", len(c.CommentList), c.Comments, DialogComments, all)
+	}
+	if first, last := c.CommentList[0].Body, c.CommentList[DialogComments-1].Body; first != "c5" || last != fmt.Sprint("c", DialogComments+4) {
+		t.Fatalf("from %q to %q", first, last)
+	}
+	if c, _ = a.LoadCard(ctx, 1, card); len(c.CommentList) != all || c.Comments != all {
+		t.Fatalf("LoadCard: %d of %d", len(c.CommentList), c.Comments)
+	}
+}
+
+func TestBoardHoldsAtMostBoardCards(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	b := small(t, a)
+	n := 0
+	for _, l := range b.Lists {
+		n += len(l.Cards)
+	}
+	list := b.Lists[0].ID
+	if err := a.exec(ctx, `WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM i WHERE n < ?)
+		INSERT INTO cards (board_id, list_id, title, position, created_by, created_at)
+		SELECT 1, ?, 'filler ' || n, 1000000 + n, 1, 0 FROM i`, BoardCards-n-1, list); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := a.CreateCard(ctx, Actor{User: 1}, 1, list, "last one"); err != nil || !out.OK {
+		t.Fatalf("card %d: %+v %v", BoardCards, out, err)
+	}
+	out, err := a.CreateCard(ctx, Actor{User: 1}, 1, list, "one too many")
+	if err != nil || out.OK || !strings.Contains(out.Msg, "the most it holds") {
+		t.Fatalf("card %d: %+v %v", BoardCards+1, out, err)
 	}
 }

@@ -144,6 +144,28 @@ func (s *Server) boardPage(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
+// commentsPage lists all of a card's comments, read once: the dialog
+// shows only the newest.
+func (s *Server) commentsPage(w http.ResponseWriter, r *http.Request) {
+	u := userOf(r)
+	board, card := pathID(r, "b"), pathID(r, "c")
+	ok, err := s.App.IsMember(r.Context(), board, u.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	c, err := s.App.LoadCard(r.Context(), board, card)
+	if !ok || errors.Is(err, app.ErrNotFound) || (err == nil && c.Archived) {
+		s.notFound(w, r, "There is no such card, or you aren't a member of its board.")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.html(w, r, http.StatusOK, views.CommentsPage(s.pageOf(r, c.Title), c, time.Now()))
+}
+
 // flexInt reads a number sent as a number or as a string ("" is 0).
 type flexInt int64
 

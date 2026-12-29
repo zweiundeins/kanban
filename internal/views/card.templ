@@ -104,6 +104,9 @@ templ Detail(c *app.CardDetail, descHTML string, viewers []app.User, now time.Ti
 							</li>
 						}
 					</ol>
+					if older := c.Comments - len(c.CommentList); older > 0 {
+						<p class="muted small"><a href={ templ.SafeURL(cardURL(c, "/comments")) }>{ plural(older, "older comment", "older comments") }</a> on a page of their own.</p>
+					}
 				</section>
 			</div>
 			<aside class="detail-side">
@@ -183,4 +186,28 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// CommentsPage lists all of a card's comments, newest first like the
+// dialog, which shows only the newest app.DialogComments.
+templ CommentsPage(p Page, c *app.CardDetail, now time.Time) {
+	@Layout(p) {
+		@Topbar(p, nil)
+		<main id="main" class="home">
+			<h1>{ c.Title }</h1>
+			<p class="muted">{ plural(c.Comments, "comment", "comments") } · <a href={ templ.SafeURL(cardURL(c, "")) }>Back to the card</a></p>
+			<ol class="comments">
+				for i := len(c.CommentList) - 1; i >= 0; i-- {
+					{{ cm := c.CommentList[i] }}
+					<li class="comment" id={ "comment-" + id(cm.ID) }>
+						@Avatar(cm.Author, "sm")
+						<div class="comment-body">
+							<p class="comment-head"><strong>{ cm.Author.Name }</strong> <span class="muted small">{ ago(cm.CreatedAt, now) }</span></p>
+							<p class="comment-text">{ cm.Body }</p>
+						</div>
+					</li>
+				}
+			</ol>
+		</main>
+	}
 }

@@ -169,7 +169,8 @@ func (a *App) LoadBoard(ctx context.Context, id int64) (*Board, error) {
 	})
 }
 
-// A board renders on every change to it, so these read in index order
+// A board and an open card render on every change to the board, so these
+// read in index order
 // without a temporary B-tree (TestBoardQueriesSortNothing).
 const (
 	boardLabelsQuery = `SELECT cl.card_id, cl.label_id FROM card_labels cl
@@ -179,6 +180,9 @@ const (
 		(SELECT count(*) FROM comments cm WHERE cm.card_id = cards.id)
 		FROM cards WHERE board_id = ? AND archived_at IS NULL
 		ORDER BY list_id, position, id`
+	cardCommentsQuery = `SELECT cm.id, cm.body, cm.created_at, u.id, u.email, u.name, u.color
+		FROM comments cm JOIN users u ON u.id = cm.user_id
+		WHERE cm.card_id = ? ORDER BY cm.id DESC LIMIT ?`
 )
 
 // ReadBoard reads the whole board through q: a render's
@@ -325,16 +329,21 @@ func boardMembers(ctx context.Context, q sqlite.Querier, board int64) ([]User, e
 	return out, rows.Err()
 }
 
-// LoadCard reads one card in a read transaction of its own.
+// DialogComments is how many of a card's newest comments its dialog shows:
+// the dialog renders again on every change to its board.
+const DialogComments = 50
+
+// LoadCard reads one card with all its comments in a read transaction of
+// its own.
 func (a *App) LoadCard(ctx context.Context, board, id int64) (*CardDetail, error) {
 	return a.DB.ViewValue(ctx, func(tx *sql.Tx) (*CardDetail, error) {
-		return ReadCard(ctx, tx, board, id)
+		return ReadCard(ctx, tx, board, id, -1)
 	})
 }
 
-// ReadCard reads one card with its comments through q, for the detail
-// view.
-func ReadCard(ctx context.Context, q sqlite.Querier, board, id int64) (*CardDetail, error) {
+// ReadCard reads one card through q with its newest comments, at most
+// limit of them (-1 for all), oldest first. Comments counts them all.
+func ReadCard(ctx context.Context, q sqlite.Querier, board, id int64, limit int) (*CardDetail, error) {
 	var c CardDetail
 	var archived sql.NullInt64
 	err := q.QueryRowContext(ctx, `
@@ -369,10 +378,7 @@ func ReadCard(ctx context.Context, q sqlite.Querier, board, id int64) (*CardDeta
 		c.Labels = append(c.Labels, l)
 	}
 	rows.Close()
-	rows, err = q.QueryContext(ctx, `
-		SELECT cm.id, cm.body, cm.created_at, u.id, u.email, u.name, u.color
-		FROM comments cm JOIN users u ON u.id = cm.user_id
-		WHERE cm.card_id = ? ORDER BY cm.id`, id)
+	rows, err = q.QueryContext(ctx, cardCommentsQuery, id, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -384,11 +390,15 @@ func ReadCard(ctx context.Context, q sqlite.Querier, board, id int64) (*CardDeta
 		}
 		c.CommentList = append(c.CommentList, cm)
 	}
-	c.Comments = len(c.CommentList)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return &c, nil
+	slices.Reverse(c.CommentList)
+	c.Comments = len(c.CommentList)
+	if c.Comments == limit {
+		err = q.QueryRowContext(ctx, `SELECT count(*) FROM comments WHERE card_id = ?`, id).Scan(&c.Comments)
+	}
+	return &c, err
 }
 
 // UserByID reads one user.

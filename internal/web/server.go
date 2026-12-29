@@ -114,6 +114,7 @@ func (s *Server) Handler(version string) http.Handler {
 	mux.HandleFunc("GET /{$}", s.page(s.home))
 	mux.HandleFunc("GET /boards/{b}", s.page(s.boardPage))
 	mux.HandleFunc("GET /boards/{b}/cards/{c}", s.page(s.boardPage))
+	mux.HandleFunc("GET /boards/{b}/cards/{c}/comments", s.page(s.commentsPage))
 	mux.HandleFunc("GET /boards/{b}/live", s.stream)
 
 	// Commands about the board: written by the single writer, 204.

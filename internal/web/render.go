@@ -113,7 +113,7 @@ func (r *Renderer) Detail(ctx context.Context, q sqlite.Querier, board, card int
 	if card == 0 {
 		return render(views.DetailClosed(board)), nil
 	}
-	c, err := app.ReadCard(ctx, q, board, card)
+	c, err := app.ReadCard(ctx, q, board, card, app.DialogComments)
 	if errors.Is(err, app.ErrNotFound) || (err == nil && c.Archived) {
 		return render(views.DetailGone(board)), nil
 	}

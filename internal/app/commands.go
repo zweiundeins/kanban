@@ -283,12 +283,23 @@ func (a *App) ArchiveList(ctx context.Context, actor Actor, board, list int64) (
 	})
 }
 
+// BoardCards is the most cards a board holds that aren't archived: every
+// change to a board renders all of them.
+const BoardCards = 500
+
 // CreateCard adds a card at the end of a list.
 func (a *App) CreateCard(ctx context.Context, actor Actor, board, list int64, title string) (Outcome, error) {
 	return a.act(ctx, actor, board, func(tx *writer.Tx) (string, error) {
 		lname, err := listOn(tx, board, list)
 		if err != nil {
 			return "", err
+		}
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM cards WHERE board_id = ? AND archived_at IS NULL`, board).Scan(&n); err != nil {
+			return "", err
+		}
+		if n >= BoardCards {
+			return "", reject("The board has %d cards, the most it holds. Archive some to add more.", BoardCards)
 		}
 		title, err := cleanText("A card title", title, 200, false)
 		if err != nil {
