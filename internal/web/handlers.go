@@ -214,6 +214,7 @@ func (s *Server) readAction(w http.ResponseWriter, r *http.Request) (request, pa
 		w.WriteHeader(http.StatusBadRequest) // no page of ours sends it
 		return q, p, false
 	}
+	q.tab = tabOf(r, q.tab)
 	q.streamID = app.TabTopic(q.user.ID, q.tab)
 	if s.actionRL != nil && !s.actionRL.Allow("u"+itoa(q.user.ID), 1, time.Now()) {
 		s.notify(q, "Too many changes at once. Wait a moment, then try again.")

@@ -237,6 +237,41 @@ func TestOutcomeAfterFrameAndAcrossRestarts(t *testing.T) {
 	}
 }
 
+// Two sessions of one account that send the same tab id each keep their
+// stream, and only the one that acted gets its outcome.
+func TestSameTabInTwoSessions(t *testing.T) {
+	srv, a, stop := testServer(t, filepath.Join(t.TempDir(), "k.db"))
+	defer stop()
+	one, two := session(t, a, "anna@example.com"), session(t, a, "anna@example.com")
+	b, _ := a.LoadBoard(context.Background(), 1)
+	card, doing := b.Lists[0].Cards[0], b.Lists[1]
+	const tab = "shared-tab-0000001"
+
+	first, closeFirst := openStream(t, srv.URL, one, tab, `{"card":0,"outbox":0}`)
+	defer closeFirst()
+	until(t, first, `id="lanes"`)
+	second, closeSecond := openStream(t, srv.URL, two, tab, `{"card":0,"outbox":0}`)
+	defer closeSecond()
+	until(t, second, `id="lanes"`)
+	post(t, srv.URL, one, fmt.Sprintf("/boards/1/cards/%d/move", card.ID), tab, "m1", fmt.Sprintf(`{"col":%d,"before":"","seen":%d}`, doing.ID, card.MoveVersion))
+	until(t, first, `"m1":"ok"`)
+	until(t, second, fmt.Sprintf(`data-kanban-card="%d"`, card.ID))
+	timeout := time.After(500 * time.Millisecond)
+	for {
+		select {
+		case ev, ok := <-second:
+			if !ok {
+				t.Fatal("the second session's stream ended")
+			}
+			if strings.Contains(ev.data, `"m1"`) {
+				t.Fatalf("the other session got the outcome: %q", ev.data)
+			}
+		case <-timeout:
+			return
+		}
+	}
+}
+
 // session logs the user in and returns the session's cookie.
 func session(t *testing.T, a *app.App, email string) string {
 	t.Helper()

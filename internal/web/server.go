@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -65,11 +66,21 @@ const (
 
 type ctxKey int
 
-const userKey ctxKey = 1
+const (
+	userKey ctxKey = iota + 1
+	sessionTagKey
+)
 
 func userOf(r *http.Request) *app.User {
 	u, _ := r.Context().Value(userKey).(*app.User)
 	return u
+}
+
+// tabOf is the page's tab id within the request's session, so that two
+// sessions of one account that send the same id share no stream or outbox.
+func tabOf(r *http.Request, tab string) string {
+	tag, _ := r.Context().Value(sessionTagKey).(string)
+	return tag + "." + tab
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
@@ -195,7 +206,9 @@ func (s *Server) session(next http.Handler) http.Handler {
 		}
 		if c, err := r.Cookie(sessionCookie); err == nil {
 			if u, err := s.App.Session(r.Context(), c.Value); err == nil {
-				r = r.WithContext(context.WithValue(r.Context(), userKey, &u))
+				h := sha256.Sum256([]byte(c.Value))
+				ctx := context.WithValue(r.Context(), userKey, &u)
+				r = r.WithContext(context.WithValue(ctx, sessionTagKey, hex.EncodeToString(h[:8])))
 			}
 		}
 		next.ServeHTTP(w, r)

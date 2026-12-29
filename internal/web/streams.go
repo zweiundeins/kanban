@@ -49,6 +49,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	tab = tabOf(r, tab)
 	seat := s.Seats.Join(u.ID, board, tab, max(page.Card, 0))
 	defer s.Seats.Leave(seat)
 	err := s.Hub.Serve(w, r, lithlive.Spec{
