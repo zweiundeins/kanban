@@ -1,0 +1,17 @@
+# /etc/systemd/system/kanban-http.socket
+# Kanban's listener for Caddy (kanban.caddy). systemd holds it and passes it
+# to kanban.service, whose own network is empty: Caddy reaches kanban, and
+# kanban reaches nothing on the host. Change the port here and in
+# kanban.caddy together.
+[Unit]
+Description=Kanban's HTTP listener for Caddy (loopback only)
+
+[Socket]
+ListenStream=127.0.0.1:8095
+FileDescriptorName=http
+Service=kanban.service
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=sockets.target

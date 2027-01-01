@@ -1,0 +1,16 @@
+# /etc/systemd/system/kanban-metrics.socket
+# Kanban's metrics for the host's Prometheus (observability/kanban.metrics.yml),
+# held by systemd like kanban-http.socket. Change the port here and in
+# kanban.metrics.yml together.
+[Unit]
+Description=Kanban's metrics for Prometheus (loopback only)
+
+[Socket]
+ListenStream=127.0.0.1:8195
+FileDescriptorName=metrics
+Service=kanban.service
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=sockets.target

@@ -138,33 +138,42 @@ func TestMetricsListen(t *testing.T) {
 	}
 }
 
-// TestMetricsPort checks that the unit's -metrics, the ports it may bind and
-// the target the host's Prometheus scrapes agree, and that the unit may
-// still bind its public port, -addr, which Caddy proxies to.
+// TestMetricsPort checks that the ports systemd holds for kanban are the
+// ones Caddy proxies to and Prometheus scrapes, that the unit takes both
+// listeners, and that it has no network of its own.
 func TestMetricsPort(t *testing.T) {
-	unit, err := os.ReadFile("../../deploy/kanban.service")
-	if err != nil {
-		t.Fatal(err)
+	read := func(name string) string {
+		b, err := os.ReadFile("../../deploy/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
 	}
-	target, err := os.ReadFile("../../deploy/observability/kanban.metrics.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, flag := range []string{"addr", "metrics"} {
-		m := regexp.MustCompile(`\s-` + flag + ` 127\.0\.0\.1:(\d+)\s`).FindSubmatch(unit)
+	port := func(socket, name string) string {
+		unit := read(socket)
+		m := regexp.MustCompile(`\nListenStream=127\.0\.0\.1:(\d+)\n`).FindStringSubmatch(unit)
 		if m == nil {
-			t.Fatalf("the unit passes no -%s 127.0.0.1:<port>", flag)
+			t.Fatalf("%s listens on no 127.0.0.1:<port>", socket)
 		}
-		port := string(m[1])
-		if !strings.Contains(string(unit), "\nSocketBindAllow=tcp:"+port+"\n") {
-			t.Errorf("the unit's -%s is on port %s, but it may not bind it", flag, port)
+		if !strings.Contains(unit, "\nFileDescriptorName="+name+"\n") || !strings.Contains(unit, "\nService=kanban.service\n") {
+			t.Errorf("%s passes no %q to kanban.service", socket, name)
 		}
-		if flag == "metrics" && !strings.Contains(string(target), "- targets: ['127.0.0.1:"+port+"']") {
-			t.Errorf("the unit serves its metrics on port %s, but Prometheus scrapes:\n%s", port, target)
+		return m[1]
+	}
+	if p := port("kanban-http.socket", "http"); !strings.Contains(read("kanban.caddy"), "reverse_proxy 127.0.0.1:"+p+" ") {
+		t.Errorf("systemd holds port %s for kanban, but Caddy proxies elsewhere", p)
+	}
+	if p := port("kanban-metrics.socket", "metrics"); !strings.Contains(read("observability/kanban.metrics.yml"), "- targets: ['127.0.0.1:"+p+"']") {
+		t.Errorf("systemd holds port %s for the metrics, but Prometheus scrapes elsewhere", p)
+	}
+	unit := read("kanban.service")
+	for _, line := range []string{"Sockets=kanban-http.socket kanban-metrics.socket", "PrivateNetwork=yes", "IPAddressDeny=any", "SocketBindDeny=any"} {
+		if !strings.Contains(unit, "\n"+line+"\n") {
+			t.Errorf("the unit lacks %s", line)
 		}
 	}
-	if !strings.Contains(string(unit), "\nSocketBindDeny=any\n") {
-		t.Error("the unit may bind any port")
+	if strings.Contains(unit, "IPAddressAllow=") {
+		t.Error("the unit opens part of the network")
 	}
 }
 

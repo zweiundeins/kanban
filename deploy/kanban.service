@@ -10,11 +10,13 @@ Group=kanban
 StateDirectory=kanban
 WorkingDirectory=/var/lib/kanban
 # Kanban on 127.0.0.1:8095 for Caddy, its metrics on 127.0.0.1:8195 for
-# Prometheus only (observability/kanban.metrics.yml). Change a port here, in
-# SocketBindAllow and in kanban.caddy or kanban.metrics.yml together.
+# Prometheus only: systemd holds both listeners (kanban-http.socket,
+# kanban-metrics.socket) and passes them in. While a socket is open, a
+# request or a scrape starts a stopped kanban again: to work on the
+# database (a restore), stop all three, kanban-http.socket
+# kanban-metrics.socket kanban.service. Starting kanban opens both again.
+Sockets=kanban-http.socket kanban-metrics.socket
 ExecStart=/opt/kanban/kanban serve \
-	-addr 127.0.0.1:8095 \
-	-metrics 127.0.0.1:8195 \
 	-db /var/lib/kanban/kanban.db \
 	-secure \
 	-origins https://kanban.zweiundeins.gmbh \
@@ -30,13 +32,12 @@ KillSignal=SIGTERM
 TimeoutStopSec=20
 LimitNOFILE=65536
 
-# Network: loopback only, both ways. Caddy and Prometheus connect from
-# 127.0.0.1; kanban itself connects nowhere, not even to DNS. It may bind
-# its two ports and no other.
+# Network: none of its own. Caddy and Prometheus come in through the
+# listeners systemd passes; kanban connects nowhere, not to the host's
+# other services on loopback either (Caddy's admin API, databases), and
+# binds no port.
+PrivateNetwork=yes
 IPAddressDeny=any
-IPAddressAllow=localhost
-SocketBindAllow=tcp:8095
-SocketBindAllow=tcp:8195
 SocketBindDeny=any
 
 NoNewPrivileges=yes
