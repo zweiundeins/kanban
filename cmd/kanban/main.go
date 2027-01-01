@@ -267,6 +267,7 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 	srv := &http.Server{
 		Handler:           edge.BehindProxies(proxies, s.Handler(buildVersion())),
 		ReadHeaderTimeout: 10 * time.Second,
+		MaxHeaderBytes:    32 << 10, // a page's largest request, its stream's, has under 2 KB of headers
 		// ReadTimeout ends a body that does not arrive, and leaves streams
 		// alone; kanban takes no uploads.
 		ReadTimeout:  15 * time.Second,
