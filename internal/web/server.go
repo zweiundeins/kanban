@@ -18,11 +18,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/zweiundeins/lith/datastar"
 	"github.com/zweiundeins/lith/edge"
 	lithlive "github.com/zweiundeins/lith/live"
+	"github.com/zweiundeins/lith/sse"
 
 	"kanban/internal/app"
 	"kanban/internal/live"
@@ -42,6 +44,7 @@ type Server struct {
 	Actions int      // actions a user may send per 10 s (0: no limit)
 	Started time.Time
 
+	streams  sessionStreams
 	loginRL  *edge.Limiter
 	actionRL *edge.Limiter
 	assets   string // the version of the page's scripts and stylesheet
@@ -261,3 +264,53 @@ func pathID(r *http.Request, name string) int64 {
 }
 
 var errBadRequest = errors.New("bad request")
+
+// sessionStreams are the open streams of each session, by its tag, so that
+// signing out ends them: a stream checks the session only when it opens.
+type sessionStreams struct {
+	mu   sync.Mutex
+	n    int64
+	open map[string]map[int64]sessionStream
+}
+
+type sessionStream struct {
+	id     string // the stream's live.Spec.ID
+	cancel context.CancelFunc
+}
+
+// add keeps the stream under the session's tag until remove is called.
+func (ss *sessionStreams) add(tag string, st sessionStream) (remove func()) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.open == nil {
+		ss.open = map[string]map[int64]sessionStream{}
+	}
+	if ss.open[tag] == nil {
+		ss.open[tag] = map[int64]sessionStream{}
+	}
+	ss.n++
+	n := ss.n
+	ss.open[tag][n] = st
+	return func() {
+		ss.mu.Lock()
+		defer ss.mu.Unlock()
+		delete(ss.open[tag], n)
+		if len(ss.open[tag]) == 0 {
+			delete(ss.open, tag)
+		}
+	}
+}
+
+// signedOut takes a page to the login form (views.SignedOutSignal).
+var signedOut = sse.PatchSignals([]byte(`{"`+views.SignedOutSignal+`":true}`), false)
+
+// endSession sends the session's open streams to the login form and ends
+// them a second later, whether the page went or not.
+func (s *Server) endSession(tag string) {
+	s.streams.mu.Lock()
+	defer s.streams.mu.Unlock()
+	for _, st := range s.streams.open[tag] {
+		s.Hub.Notify(st.id, "signed-out", signedOut)
+		time.AfterFunc(time.Second, st.cancel)
+	}
+}

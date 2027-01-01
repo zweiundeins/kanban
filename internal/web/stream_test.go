@@ -412,3 +412,41 @@ func TestOlderCommentsOnAPageOfTheirOwn(t *testing.T) {
 		t.Errorf("the comments page shows %d of %d", n, all)
 	}
 }
+
+// Signing out sends the session's open pages to the login form and ends
+// their streams, and no other session's.
+func TestLogoutEndsTheSessionsStreams(t *testing.T) {
+	srv, a, stop := testServer(t, filepath.Join(t.TempDir(), "k.db"))
+	defer stop()
+	out, stays := session(t, a, "anna@example.com"), session(t, a, "anna@example.com")
+	gone, closeGone := openStream(t, srv.URL, out, "leaving-tab-000001", `{"card":0,"outbox":0}`)
+	defer closeGone()
+	kept, closeKept := openStream(t, srv.URL, stays, "staying-tab-000001", `{"card":0,"outbox":0}`)
+	defer closeKept()
+	until(t, gone, `id="lanes"`)
+	until(t, kept, `id="lanes"`)
+
+	req, _ := http.NewRequest("POST", srv.URL+"/logout", nil)
+	req.Header.Set("Cookie", out)
+	req.Header.Set("Origin", srv.URL)
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("logout: %s", res.Status)
+	}
+	until(t, gone, `"`+views.SignedOutSignal+`":true`)
+	timeout := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-gone:
+		case <-timeout:
+			t.Fatal("the signed-out session's stream is still open")
+		}
+	}
+	post(t, srv.URL, stays, "/boards/1/lists", "staying-tab-000001", "s1", `{"name":"Still here"}`)
+	until(t, kept, `"s1":"ok"`)
+}

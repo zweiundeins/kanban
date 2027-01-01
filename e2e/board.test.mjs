@@ -575,3 +575,19 @@ test('security: other boards, other sites, no session', async () => {
 	assert.equal(forged.status, 403)
 	await p.context().close()
 })
+
+test('signing out in one tab takes the session’s other tabs to the login form', async () => {
+	// A session of its own: the harness's cached ones must stay valid.
+	const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+	const a = await ctx.newPage()
+	await a.goto(server.base + '/login')
+	await a.fill('input[name=email]', 'dev@example.com')
+	await a.fill('input[name=password]', 'demo')
+	await Promise.all([a.waitForURL(server.base + '/'), a.click('button[type=submit]')])
+	await openBoard(a, server.base)
+	const b = await ctx.newPage()
+	await openBoard(b, server.base)
+	await Promise.all([a.waitForURL(server.base + '/login'), a.click('.who button[type=submit]')])
+	await b.waitForURL(server.base + '/login', { timeout: 5000 })
+	await ctx.close()
+})

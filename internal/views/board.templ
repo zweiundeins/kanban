@@ -42,6 +42,10 @@ const UpdateSignal = "_update"
 // (lith's Options.Stopping), until the new process's first frame.
 const Updating = "The server is updating. Back in a moment."
 
+// SignedOutSignal takes the page to the login form: the server sets it on
+// the streams of a session that signs out in another tab, then ends them.
+const SignedOutSignal = "_out"
+
 // PingSignal is the signal the stream's heartbeat patches every 20 s
 // (lith's HeartbeatSignal), with a number that grows.
 const PingSignal = "_ping"
@@ -56,7 +60,7 @@ const StreamID = "live"
 // is away.
 func signalsFor(s BoardShell) string {
 	return `{"_tab":` + js(s.Tab) + `,"card":` + id(s.Open) + `,"outbox":` + id(s.Outbox) + `,"_build":` + js(s.Build) + `,"_assets":` + js(s.Assets) +
-		`,"` + UpdateSignal + `":false,"_pend":{},"_acks":{},"_edit":"","_val":"","_in":{},"_net":"","_offline":false,"_beat":0,"` + PingSignal + `":0}`
+		`,"` + UpdateSignal + `":false,"_pend":{},"_acks":{},"_edit":"","_val":"","_in":{},"_net":"","_offline":false,"_beat":0,"` + PingSignal + `":0,"` + SignedOutSignal + `":false}`
 }
 
 // fetchEvents watches every request. The stream (on this element) going
@@ -139,7 +143,7 @@ templ BoardPage(s BoardShell) {
 			@templ.Raw(string(s.Detail))
 			<div id="status" class="sr-only" role="status"></div>
 			<p class="net-problem" role="alert" style="display: none" data-show="$_net" data-text="$_net" data-on:click="$_net = ''"></p>
-			<p class="offline" role="status" style="display: none" data-show="$_offline" data-text="typeof $_offline === 'string' ? $_offline : 'Connection lost. Reconnecting… What you see may be out of date.'"></p>
+			<p class="offline" role="status" style="display: none" data-effect={ "$" + SignedOutSignal + " && location.assign('/login')" } data-show="$_offline" data-text="typeof $_offline === 'string' ? $_offline : 'Connection lost. Reconnecting… What you see may be out of date.'"></p>
 			<p class="update" role="status" style="display: none" data-show={ "$" + UpdateSignal }>
 				Kanban was updated. Reload the page to get the new version.
 				<button type="button" class="btn sm" data-on:click="location.reload()">Reload</button>

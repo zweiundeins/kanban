@@ -52,6 +52,11 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	tab = tabOf(r, tab)
 	seat := s.Seats.Join(u.ID, board, tab, max(page.Card, 0))
 	defer s.Seats.Leave(seat)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	tag, _ := r.Context().Value(sessionTagKey).(string)
+	defer s.streams.add(tag, sessionStream{id: app.TabTopic(u.ID, tab), cancel: cancel})()
+	r = r.WithContext(ctx)
 	err := s.Hub.Serve(w, r, lithlive.Spec{
 		ID:        app.TabTopic(u.ID, tab),
 		Client:    edge.ClientKey(r),
