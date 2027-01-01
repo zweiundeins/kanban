@@ -267,8 +267,9 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 		App: a, Hub: hub, Seats: live.NewSeats(hub.Changed, 3*time.Second), Render: web.NewRenderer(), Static: static, Log: log,
 		Secure: c.secure, Origins: origins, Actions: c.actions, Started: time.Now(),
 		// One count for every request, streams among them; people behind one
-		// address share its part, so it is well over the streams one may hold.
-		Busy: &edge.InFlight{Max: 2500, PerClient: max(0, 4*c.clientStreams)},
+		// address share its part, so it is well over the streams one may hold
+		// and the hundred files a browser asks for at once over HTTP/2.
+		Busy: &edge.InFlight{Max: 2500, PerClient: max(0, 16*c.clientStreams)},
 	}
 	srv := &http.Server{
 		Handler:           edge.BehindProxies(proxies, s.Handler(buildVersion())),
