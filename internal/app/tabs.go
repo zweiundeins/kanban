@@ -137,9 +137,14 @@ func (a *App) DismissToast(ctx context.Context, user, board int64, tab, id strin
 	}))
 }
 
+// keepTabStates is the most tabs whose toasts are kept: any signed-in
+// member can name a new tab with each refused action.
+const keepTabStates = 50_000
+
 // Sweep forgets the messages for open pages older than ten minutes (a page
 // offline that long gets the whole board when it is back, but not the
-// outcome of its last action), and the toasts of tabs idle for a day.
+// outcome of its last action), and the toasts of tabs idle for a day, or
+// of all but the newest keepTabStates.
 func (a *App) Sweep(ctx context.Context) error {
 	now := time.Now()
 	return a.DB.W.Do(ctx, writer.Func(func(tx *writer.Tx) error {
@@ -151,6 +156,11 @@ func (a *App) Sweep(ctx context.Context) error {
 			return err
 		}
 		_, err = tx.Exec(`DELETE FROM tab_state WHERE updated_at < ?`, now.Add(-24*time.Hour).Unix())
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM tab_state WHERE updated_at <
+			(SELECT updated_at FROM tab_state ORDER BY updated_at DESC LIMIT 1 OFFSET ?)`, keepTabStates-1)
 		return err
 	}))
 }

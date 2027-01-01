@@ -205,12 +205,15 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	var mln net.Listener
-	if maddr != "" {
-		if mln, err = net.Listen("tcp", maddr); err != nil {
-			return fmt.Errorf("metrics: %w", err)
-		}
+	// On the host systemd holds both listeners (deploy/kanban-*.socket), so
+	// the unit needs no network of its own.
+	mln, err := listen("metrics", maddr)
+	if err != nil {
+		return fmt.Errorf("metrics: %w", err)
+	}
+	if mln != nil {
 		defer mln.Close()
+		maddr = mln.Addr().String()
 	}
 	if err := registerDriver(log); err != nil {
 		return err
@@ -263,6 +266,9 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 	s := &web.Server{
 		App: a, Hub: hub, Seats: live.NewSeats(hub.Changed, 3*time.Second), Render: web.NewRenderer(), Static: static, Log: log,
 		Secure: c.secure, Origins: origins, Actions: c.actions, Started: time.Now(),
+		// One count for every request, streams among them; people behind one
+		// address share its part, so it is well over the streams one may hold.
+		Busy: &edge.InFlight{Max: 2500, PerClient: max(0, 4*c.clientStreams)},
 	}
 	srv := &http.Server{
 		Handler:           edge.BehindProxies(proxies, s.Handler(buildVersion())),
@@ -335,14 +341,14 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 
 	errc := make(chan error, 1)
 	go func() {
-		ln, err := net.Listen("tcp", c.addr)
+		ln, err := listen("http", c.addr)
 		if err != nil {
 			errc <- err
 			return
 		}
-		log.Info("listening", "addr", c.addr, "metrics", maddr, "db", c.dbPath, "synchronous", c.sync, "build", hub.Build(),
+		log.Info("listening", "addr", ln.Addr().String(), "metrics", maddr, "db", c.dbPath, "synchronous", c.sync, "build", hub.Build(),
 			"proxy_headers_from", edge.TrustedProxies(ln.Addr(), proxies...))
-		errc <- srv.Serve(ln)
+		errc <- srv.Serve(edge.BoundWrites(ln, 0)) // 30 s for each 64 KiB of an answer; streams set their own deadlines
 	}()
 	select {
 	case err := <-errc:
@@ -366,4 +372,13 @@ func serve(ctx context.Context, c config, log *slog.Logger) error {
 	}
 	msrv.Close()
 	return d.Close() // runs what is queued, then closes
+}
+
+// listen takes the listener systemd passes under name, or else opens one
+// on addr (none for an empty addr).
+func listen(name, addr string) (net.Listener, error) {
+	if ln, err := edge.Inherited(name); ln != nil || err != nil || addr == "" {
+		return ln, err
+	}
+	return net.Listen("tcp", addr)
 }

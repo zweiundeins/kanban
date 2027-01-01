@@ -37,7 +37,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 	board := pathID(r, "b")
 	tab := r.URL.Query().Get("tab")
 	var page views.StreamState
-	if !tabRe.MatchString(tab) || sse.ReadSignals(w, r, &page) != nil {
+	// The stream keeps what it read while it is open: a page sends under 200 bytes.
+	if !tabRe.MatchString(tab) || sse.ReadSignalsLimit(w, r, &page, 8<<10) != nil {
 		w.WriteHeader(http.StatusBadRequest) // no page of ours sends it
 		return
 	}

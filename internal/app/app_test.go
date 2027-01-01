@@ -491,3 +491,23 @@ func TestBoardHoldsAtMostBoardCards(t *testing.T) {
 		t.Fatalf("card %d: %+v %v", BoardCards+1, out, err)
 	}
 }
+
+func TestSweepKeepsTheNewestTabStates(t *testing.T) {
+	a := newApp(t)
+	ctx := context.Background()
+	now := time.Now().Unix()
+	if err := a.exec(ctx, `WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM i WHERE n < ?)
+		INSERT INTO tab_state (tab, user_id, updated_at) SELECT 'tab-' || n, 1, ? - n FROM i`, keepTabStates+5, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n, newest int
+	if err := a.DB.R.QueryRow(`SELECT count(*), count(*) FILTER (WHERE tab = 'tab-1') FROM tab_state`).Scan(&n, &newest); err != nil {
+		t.Fatal(err)
+	}
+	if n != keepTabStates || newest != 1 {
+		t.Fatalf("%d tab states left, the newest kept: %v", n, newest == 1)
+	}
+}

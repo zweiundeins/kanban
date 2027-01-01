@@ -101,9 +101,14 @@ func (a *App) act(ctx context.Context, actor Actor, board int64, fn func(tx *wri
 	return out, err
 }
 
-// PruneOps forgets the answers of ops older than a day.
+// keepOps is the most op answers kept: the demo's accounts are public, so
+// age alone would let a day's ops grow without a bound.
+const keepOps = 50_000
+
+// PruneOps forgets the answers of ops older than a day, and all but the
+// newest keepOps.
 func (a *App) PruneOps(ctx context.Context) error {
-	return a.DB.W.Do(ctx, writer.PruneOnce(24*time.Hour))
+	return a.DB.W.Do(ctx, writer.PruneOnceTo(24*time.Hour, keepOps))
 }
 
 // BoardTopic names what changes with a board: its lists, cards and labels.

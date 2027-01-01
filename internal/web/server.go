@@ -39,9 +39,10 @@ type Server struct {
 	Render  *Renderer
 	Static  *edge.Static
 	Log     *slog.Logger
-	Secure  bool     // cookies only over HTTPS, HSTS
-	Origins []string // allowed Origin values besides the request's own host
-	Actions int      // actions a user may send per 10 s (0: no limit)
+	Secure  bool           // cookies only over HTTPS, HSTS
+	Origins []string       // allowed Origin values besides the request's own host
+	Actions int            // actions a user may send per 10 s (0: no limit)
+	Busy    *edge.InFlight // caps the requests open at once (nil: none)
 	Started time.Time
 
 	streams  sessionStreams
@@ -152,6 +153,9 @@ func (s *Server) Handler(version string) http.Handler {
 	h = edge.Compress(h)
 	h = edge.Recover(s.Log, h)
 	h = edge.LogRequests(s.Log, h)
+	if s.Busy != nil {
+		h = s.Busy.Handler(h) // outermost, but for the probes
+	}
 
 	// The probes skip the edge: no session lookup, no log line.
 	ready := &edge.Ready{Log: s.Log}
